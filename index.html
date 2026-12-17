@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SPEEDWAGON // ESP32 MONITOR</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{--bg:#0c0416;--p1:#160829;--p2:#210c3d;--gold:#ffd400;--pink:#ff007a;--cyan:#00f0ff;--purple:#b84dff;--txt:#fff9e6;--mut:#d7b6ff;--red:#ff1744}
+    *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Impact,system-ui,sans-serif}
+    body{background:radial-gradient(circle at 8% 12%,rgba(255,0,122,.28) 0%,transparent 42%),radial-gradient(circle at 92% 88%,rgba(0,240,255,.2) 0%,transparent 42%),linear-gradient(135deg,#0b0314 0%,#150726 50%,#090211 100%);color:var(--txt);min-height:100vh;overflow-x:hidden;padding:16px}
+    body::before{content:"ゴゴゴゴ";position:fixed;top:12px;right:18px;font-size:4.5rem;font-weight:900;color:rgba(255,0,122,.08);letter-spacing:6px;transform:rotate(-10deg);pointer-events:none;z-index:0}
+    body::after{content:"ドドドド";position:fixed;bottom:10px;left:18px;font-size:4rem;font-weight:900;color:rgba(0,240,255,.07);letter-spacing:8px;transform:rotate(6deg);pointer-events:none;z-index:0}
+    .app{max-width:1400px;margin:0 auto;position:relative;z-index:1;display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+    .side{position:sticky;top:16px;display:flex;flex-direction:column;gap:14px}
+    .brand,.sc,.panel,.tile{border-radius:14px;display:flex;flex-direction:column}
+    .brand{background:#120622;border:3px solid var(--gold);box-shadow:5px 5px 0 var(--pink);padding:14px;flex-direction:row;align-items:center;gap:12px}
+    .star{width:42px;height:42px;flex-shrink:0;background:var(--gold);color:#000;font-size:1.8rem;display:grid;place-items:center;border:2px solid #000;box-shadow:3px 3px 0 var(--pink);border-radius:10px;transform:rotate(-8deg)}
+    .brand h1{font-size:1.18rem;font-weight:900;font-style:italic;text-transform:uppercase;color:var(--gold);text-shadow:2px 2px 0 var(--pink);line-height:1.1}
+    .brand p{font-size:.68rem;font-weight:800;letter-spacing:1px;color:var(--cyan);text-transform:uppercase;margin-top:2px}
+    .sc,.panel{background:linear-gradient(155deg,var(--p2) 0%,var(--p1) 100%);padding:14px;gap:10px}
+    .sc{border:2px solid var(--purple);box-shadow:4px 4px 0 var(--gold)}
+    .panel{border:2px solid var(--pink);box-shadow:5px 5px 0 var(--gold);padding:16px;gap:12px;min-width:0}
+    .panel.wide{grid-column:1 / -1}
+    .panel.dragging{opacity:.45;border-style:dashed;border-color:var(--gold)}
+    .panel.drag-over{border-color:var(--cyan);box-shadow:6px 6px 0 var(--cyan)}
+    .st{font-size:.8rem;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:.8px;color:var(--gold);border-bottom:1px solid rgba(255,212,0,.25);padding-bottom:6px}
+    .pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:7px 12px;background:#0b0315;border:2px solid var(--cyan);border-radius:999px;font-size:.76rem;font-weight:900;text-transform:uppercase}
+    .dot{width:10px;height:10px;border-radius:50%;background:var(--red)}
+    .dot.online{background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+    .dl,.hw{display:flex;flex-direction:column;gap:6px}
+    .dl label{font-size:.78rem;font-weight:700;color:var(--txt);display:flex;align-items:center;gap:8px;cursor:pointer;padding:5px 8px;background:#0c0318;border-radius:8px;border:1px solid rgba(255,212,0,.25)}
+    .dl input{accent-color:var(--pink);width:15px;height:15px}
+    .main{display:flex;flex-direction:column;gap:16px;min-width:0}
+    .alert{display:none;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(90deg,rgba(255,23,68,.92),rgba(147,51,234,.92));border:3px solid var(--gold);border-radius:12px;box-shadow:5px 5px 0 #000;padding:12px 18px;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:.8px}
+    .alert.active{display:flex;animation:pulse .8s infinite alternate}
+    @keyframes pulse{from{border-color:var(--gold)}to{border-color:var(--cyan)}}
+    .qb{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+    .tile{background:var(--p1);border:2px solid var(--purple);border-radius:12px;box-shadow:4px 4px 0 var(--gold);padding:12px 14px;flex-direction:row;justify-content:space-between;align-items:center}
+    .tile .l{font-size:.68rem;font-weight:800;text-transform:uppercase;color:var(--mut);letter-spacing:.8px}
+    .tile .v{font-size:1.45rem;font-weight:900;font-style:italic;color:var(--gold);text-shadow:2px 2px 0 #000}
+    .tile.c .v{color:var(--cyan)}.tile.p .v{color:var(--pink)}
+    .board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:dense;gap:16px;align-items:start}
+    .ph{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid rgba(255,212,0,.25);padding-bottom:8px}
+    .pt{font-size:.94rem;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:.8px;color:var(--gold);text-shadow:2px 2px 0 #000}
+    .pa{display:flex;align-items:center;gap:6px;flex-shrink:0}
+    .sb,.dh{cursor:pointer;color:var(--cyan);font-size:.9rem;font-weight:900;padding:2px 8px;background:#0d0419;border-radius:7px;border:1px solid rgba(0,240,255,.45);user-select:none}
+    .dh{cursor:grab}.sb:hover,.dh:hover{background:var(--cyan);color:#000}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .btn{padding:9px 12px;border:2px solid var(--gold);border-radius:10px;background:#270e47;color:var(--txt);font-size:.78rem;font-weight:900;text-transform:uppercase;letter-spacing:.5px;cursor:pointer;box-shadow:3px 3px 0 #000}
+    .btn:hover:not(:disabled){transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--pink)}
+    .bp{background:linear-gradient(135deg,var(--pink),#9333ea)}.bc{background:#0c2b3d;border-color:var(--cyan);color:var(--cyan)}.bd{background:var(--red)}
+    .bg{padding:7px 12px;background:var(--p2);border:2px solid var(--gold);border-radius:8px;color:var(--gold);font-size:.74rem;font-weight:900;text-transform:uppercase;cursor:pointer}
+    .bg:hover{background:var(--gold);color:#000}
+    .sl{display:flex;flex-direction:column;gap:10px;background:#0d0419;border:2px solid rgba(184,77,255,.45);border-radius:12px;padding:12px}
+    .sh{display:flex;justify-content:space-between;font-size:.74rem;font-weight:800;text-transform:uppercase;color:var(--mut);margin-bottom:4px}.sh b{color:var(--gold)}
+    input[type=range]{-webkit-appearance:none;width:100%;height:8px;border-radius:999px;background:linear-gradient(90deg,var(--pink),var(--cyan));border:1px solid #000;cursor:pointer;touch-action:none}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--gold);border:3px solid #000;box-shadow:0 0 8px var(--gold)}
+    input[type=text],select{flex:1;background:#0d0419;border:2px solid rgba(184,77,255,.55);border-radius:10px;color:var(--txt);padding:8px 10px;font-size:.8rem;font-weight:700;outline:none}
+    input[type=text]:focus,select:focus{border-color:var(--gold)}
+    .hr{display:flex;justify-content:space-between;align-items:center;background:#0d0419;border:1px solid rgba(255,212,0,.28);border-radius:8px;padding:6px 10px;font-size:.76rem;font-weight:700}
+    .ok{color:var(--cyan);font-weight:900;text-transform:uppercase;font-size:.7rem}.ko{color:var(--pink);font-weight:900;text-transform:uppercase;font-size:.7rem}
+    .log{background:#090212;border:2px solid var(--cyan);border-radius:12px;padding:10px;height:140px;overflow-y:auto;font-family:monospace;font-size:.8rem;color:#f5d0fe;display:flex;flex-direction:column;gap:4px}
+    .cb{position:relative;height:225px;width:100%}
+    .tbc{display:flex;justify-content:flex-end;padding:4px 2px 10px}
+    .tbc span{background:#f5f0dc;color:#111;font-weight:900;font-style:italic;font-size:.84rem;padding:4px 22px 4px 12px;clip-path:polygon(0 0,90% 0,100% 50%,90% 100%,0 100%,6% 50%);border:2px solid #000}
+    @media(max-width:980px){.app{grid-template-columns:1fr}.side{position:static}.qb{grid-template-columns:repeat(2,1fr)}.board{grid-template-columns:1fr}.panel.wide{grid-column:auto}.sb{display:none}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="brand"><div class="star">★</div><div><h1>Speedwagon</h1><p>Domotique ESP32</p></div></div>
+      <div class="sc">
+        <div class="st">Statut Liaison</div>
+        <div class="pill"><span class="dot" id="mqtt-dot"></span><span id="mqtt-status-text">Connexion...</span></div>
+        <div class="hr"><span>Mode surveillance</span><span id="surv-label" class="ko">Désactivée</span></div>
+        <button class="btn bp" id="btn-toggle-surv" onclick="toggleSurv()">Activer surveillance</button>
+        <button class="btn bd" id="btn-toggle-alert" onclick="toggleAlert()">Déclencher alarme</button>
+      </div>
+      <div class="sc">
+        <div class="st">État du Matériel</div>
+        <div class="hw">
+          <div class="hr"><span>ESP32 #1 Capteurs</span><span id="st-esp1" class="ko">OFF</span></div>
+          <div class="hr"><span>ESP32 #2 Action</span><span id="st-esp2" class="ko">OFF</span></div>
+          <div class="hr"><span>DHT11</span><span id="st-dht" class="ko">OFF</span></div>
+          <div class="hr"><span>Capteur PIR</span><span id="st-pir" class="ko">OFF</span></div>
+          <div class="hr"><span>Buzzer PWM</span><span id="st-buz" class="ko">OFF</span></div>
+          <div class="hr"><span>LED RGB/WS2812</span><span id="st-rgb" class="ko">OFF</span></div>
+          <div class="hr"><span>Écran LCD I2C</span><span id="st-lcd" class="ko">OFF</span></div>
+          <div class="hr"><span>Flux MQTT</span><span id="st-mq" class="ko">Coupé</span></div>
+        </div>
+      </div>
+      <div class="sc">
+        <div class="st">Modules Affichés</div>
+        <div class="dl" id="dl">
+          <label><input type="checkbox" checked onchange="toggleCard('p-temp',this.checked)"> Courbe Temp/Hum</label>
+          <label><input type="checkbox" checked onchange="toggleCard('p-pir',this.checked)"> Détections Jour/Nuit</label>
+          <label><input type="checkbox" checked onchange="toggleCard('p-audio',this.checked)"> Contrôle Buzzer</label>
+          <label><input type="checkbox" checked onchange="toggleCard('p-fb',this.checked)"> Logs Firebase</label>
+        </div>
+        <button class="bg" onclick="resetLayout()">Reset disposition</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="alert" id="alert-banner"><span>⚠ ALERTE INTRUSION ! Mouvement détecté !</span><button class="btn bd" onclick="stopAlert()">Yare Yare (Stop)</button></div>
+      <section class="qb">
+        <div class="tile"><div><div class="l">Température</div><div class="v" id="val-temp">-- °C</div></div><span style="opacity:.6">°</span></div>
+        <div class="tile c"><div><div class="l">Humidité</div><div class="v" id="val-hum">-- %</div></div><span style="opacity:.6">≈</span></div>
+        <div class="tile p"><div><div class="l">Temp. moyenne</div><div class="v" id="val-avg">-- °C</div></div><span style="opacity:.6">AVG</span></div>
+        <div class="tile c"><div><div class="l">Capteur PIR</div><div class="v" id="val-motion" style="font-size:1.1rem">CALME</div></div><span style="color:var(--gold)">ゴ</span></div>
+      </section>
+      <div class="board" id="grid">
+        <section class="panel wide" id="p-temp">
+          <div class="ph"><div class="pt">Relevés Environnement</div><div class="pa"><button class="sb" onclick="toggleWide('p-temp')">⤢</button><span class="dh">⋮⋮</span></div></div>
+          <div class="cb"><canvas id="thChart"></canvas></div>
+        </section>
+        <section class="panel" id="p-pir">
+          <div class="ph"><div class="pt">Détections Jour / Nuit</div><div class="pa"><button class="sb" onclick="toggleWide('p-pir')">⤢</button><span class="dh">⋮⋮</span></div></div>
+          <div class="cb"><canvas id="pirChart"></canvas></div>
+        </section>
+        <section class="panel" id="p-audio">
+          <div class="ph"><div class="pt">Contrôle Buzzer</div><div class="pa"><button class="sb" onclick="toggleWide('p-audio')">⤢</button><span class="dh">⋮⋮</span></div></div>
+          <div class="sl">
+            <div><div class="sh"><span>Tonalité (Fréquence)</span><b><span id="lbl-tone">1000</span> Hz</b></div><input type="range" id="s-tone" min="400" max="2200" step="10" value="1000" oninput="onSl('tone',this.value)"></div>
+            <div><div class="sh"><span>Volume sonore</span><b><span id="lbl-vol">85</span> %</b></div><input type="range" id="s-vol" min="0" max="100" step="1" value="85" oninput="onSl('vol',this.value)"></div>
+            <div><div class="sh"><span>Vitesse (Tempo)</span><b><span id="lbl-tempo">100</span> ms</b></div><input type="range" id="s-tempo" min="70" max="400" step="5" value="100" oninput="onSl('tempo',this.value)"></div>
+          </div>
+          <div class="row">
+            <select id="mel" onchange="pub('esp2/cmd',{melody:MEL[this.value]})">
+              <option value="giorno">OST : Il Vento d'Oro (Giorno)</option>
+              <option value="jotaro">OST : Stardust Crusaders (Jotaro)</option>
+              <option value="pillarmen">OST : Pillar Men (Awaken)</option>
+              <option value="siren">Sirène classique</option>
+              <option value="bip">Bip d'urgence rapide</option>
+            </select>
+            <button class="btn bp" onclick="pub('esp2/cmd',{melody:MEL[$('mel').value],play_melody:true})">Tester</button>
+            <button class="btn bc" onclick="stopAlert()">Stop</button>
+          </div>
+        </section>
+        <section class="panel wide" id="p-fb">
+          <div class="ph"><div class="pt">Journal des Alertes Firebase</div><div class="pa"><button class="sb" onclick="toggleWide('p-fb')">⤢</button><span class="dh">⋮⋮</span></div></div>
+          <div class="row"><input type="text" id="fb-url" placeholder="https://votre-projet-default-rtdb.firebasedatabase.app"><button class="btn bp" onclick="saveFb()">Sauver</button></div>
+          <div class="log" id="alert-logs"><div>En attente d'alertes...</div></div>
+        </section>
+      </div>
+      <div class="tbc"><span>To Be Continued ➔</span></div>
+    </main>
+  </div>
+
+  <script>
+    const $=id=>document.getElementById(id),P="romain_iot",FB0="https://iot-maison-tp-default-rtdb.europe-west1.firebasedatabase.app";
+    const MEL={
+      giorno:[
+        494,494,0,494,440,494,587,587,0,494,370,440,
+        494,494,0,494,440,494,659,659,0,587,554,494,
+        0,0,
+        494,494,0,494,440,494,587,587,0,494,370,440,
+        494,0,440,0,392,0,370,370,370
+      ],
+      jotaro:[
+        330,330,0,330,392,0,440,440,0,494,0,440,392,330,
+        0,0,
+        330,330,0,330,392,0,440,440,0,587,587,0,523,494,440
+      ],
+      pillarmen:[
+        294,294,0,294,440,440,392,370,330,294,294,
+        0,0,
+        294,294,0,294,440,440,523,494,440,392,440
+      ],
+      siren:[700,950,700,950,700,950],
+      bip:[1200,0,1200,0,1200,0,1200,0]
+    };
+    let tS=0,tC=0,dD=0,nD=0,lM=0,s1=0,s2=0,tm=null,surv=0,al=0,was=0;
+    $("fb-url").value=localStorage.getItem("fb_url")||FB0;
+    const saveFb=()=>{const u=$("fb-url").value.trim().replace(/\/$/,"");$("fb-url").value=u;localStorage.setItem("fb_url",u);log("URL Firebase enregistrée.")};
+    const log=t=>{const b=$("alert-logs");if(b.textContent.includes("En attente"))b.innerHTML="";b.insertAdjacentHTML("afterbegin",`<div>${t}</div>`)};
+    const sendFb=m=>{const u=(localStorage.getItem("fb_url")||FB0).replace(/\/$/,""),d=new Date(),dt=d.toLocaleDateString("fr-FR"),h=d.toLocaleTimeString("fr-FR");log(`[${dt} ${h}] ${m}`);if(u.startsWith("http"))fetch(`${u}/alertes.json`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({date:dt,heure:h,message:m})}).catch(()=>{})};
+    const g={ticks:{color:"#d7b6ff"},grid:{color:"rgba(184,77,255,.18)"}};
+    const thChart=new Chart($("thChart"),{type:"line",data:{labels:[],datasets:[{label:"Température (°C)",data:[],borderColor:"#ffd400",backgroundColor:"rgba(255,212,0,.16)",tension:.3,fill:true},{label:"Humidité (%)",data:[],borderColor:"#00f0ff",backgroundColor:"rgba(0,240,255,.14)",tension:.3,fill:true}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#fff9e6"}}},scales:{x:{...g,ticks:{color:"#d7b6ff",maxTicksLimit:8}},y:g}}});
+    const pirChart=new Chart($("pirChart"),{type:"bar",data:{labels:["Journée (09h - 18h)","Nuit (18h - 09h)"],datasets:[{data:[0,0],backgroundColor:["#ffd400","#ff007a"],borderRadius:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:"#fff9e6"},grid:{display:false}},y:{...g,beginAtZero:true,ticks:{stepSize:1,color:"#d7b6ff"}}}}});
+    const c=mqtt.connect("wss://broker.emqx.io:8084/mqtt",{clientId:"web_romain_"+Math.random().toString(16).slice(2,8),reconnectPeriod:3000,connectTimeout:8000,clean:true});
+    const pub=(s,o)=>{if(c.connected)c.publish(`${P}/${s}`,JSON.stringify(o))};
+    const st=(on,txt)=>{$("mqtt-dot").classList.toggle("online",on);$("mqtt-status-text").textContent=txt};
+    c.on("connect",()=>{st(1,"Connecté");["esp1/sensors","esp1/status","esp2/status","esp1/cmd","esp2/cmd"].forEach(t=>c.subscribe(`${P}/${t}`))});
+    c.on("reconnect",()=>st(0,"Reconnexion..."));c.on("offline",()=>st(0,"Déconnecté"));c.on("error",()=>st(0,"Erreur MQTT"));
+    const tag=(id,ok,a="ON",b="OFF")=>{const e=$(id);e.textContent=ok?a:b;e.className=ok?"ok":"ko"};
+    const uiSurv=s=>{surv=s;$("surv-label").textContent=s?"Activée":"Désactivée";$("surv-label").className=s?"ok":"ko";const b=$("btn-toggle-surv");b.textContent=s?"Désactiver surveillance":"Activer surveillance";b.className=s?"btn bc":"btn bp"};
+    const uiAl=a=>{al=a;$("alert-banner").classList.toggle("active",a);const b=$("btn-toggle-alert");b.textContent=a?"Désactiver alarme":"Déclencher alarme";b.className=a?"btn bc":"btn bd";if(a&&!was)sendFb("Alerte intrusion détectée");was=a};
+    c.on("message",(t,pl)=>{let d;try{d=JSON.parse(pl.toString())}catch{return}
+      if(t===`${P}/esp1/sensors`){s1=Date.now();if(typeof d.temp==="number"){$("val-temp").textContent=d.temp+" °C";tS+=d.temp;tC++;$("val-avg").textContent=(tS/tC).toFixed(1)+" °C"}
+        if(typeof d.hum==="number")$("val-hum").textContent=d.hum+" %";
+        if(typeof d.temp==="number"&&typeof d.hum==="number"){thChart.data.labels.push(new Date().toLocaleTimeString("fr-FR"));thChart.data.datasets[0].data.push(d.temp);thChart.data.datasets[1].data.push(d.hum);if(thChart.data.labels.length>24){thChart.data.labels.shift();thChart.data.datasets.forEach(s=>s.data.shift())}thChart.update("none")}
+        const m=!!d.motion;$("val-motion").textContent=m?"MOUVEMENT!":"CALME";$("val-motion").style.color=m?"#ff007a":"#00f0ff";
+        if(m&&!lM){const h=new Date().getHours();(h>=9&&h<18)?dD++:nD++;pirChart.data.datasets[0].data=[dD,nD];pirChart.update()}lM=m}
+      if(t===`${P}/esp1/status`){s1=Date.now();tag("st-esp1",d.online);tag("st-dht",d.dht);tag("st-pir",d.pir);tag("st-mq",d.mqtt_enabled,"Actif","Coupé")}
+      if(t===`${P}/esp2/status`){s2=Date.now();tag("st-esp2",d.online);tag("st-buz",d.buzzer);tag("st-rgb",d.rgb||d.ws2812);tag("st-lcd",d.oled);if(typeof d.alert==="boolean")uiAl(d.alert)}
+      if(t===`${P}/esp1/cmd`&&typeof d.surveillance==="boolean")uiSurv(d.surveillance);
+      if(t===`${P}/esp2/cmd`&&typeof d.alert==="boolean")uiAl(d.alert);
+    });
+    setInterval(()=>{const n=Date.now();if(n-s1>8000)["st-esp1","st-dht","st-pir"].forEach(i=>tag(i,0));if(n-s2>8000)["st-esp2","st-buz","st-rgb","st-lcd"].forEach(i=>tag(i,0))},2000);
+    const toggleSurv=()=>{uiSurv(!surv);pub("esp1/cmd",{surveillance:!!surv})};
+    const toggleAlert=()=>{const n=!al;uiAl(n);pub("esp2/cmd",n?{alert:true}:{alert:false,stop_audio:true})};
+    const stopAlert=()=>{uiAl(false);pub("esp2/cmd",{alert:false,stop_audio:true})};
+    const onSl=(k,v)=>{$(`lbl-${k}`).textContent=v;clearTimeout(tm);tm=setTimeout(()=>pub("esp2/cmd",{tone:+$("s-tone").value,vol:+$("s-vol").value,tempo:+$("s-tempo").value}),80)};
+    const rsz=()=>setTimeout(()=>{thChart.resize();pirChart.resize()},50);
+    const toggleCard=(id,v)=>{const e=$(id);if(e)e.style.display=v?"flex":"none";rsz()};
+    const toggleWide=id=>{const e=$(id);if(e)e.classList.toggle("wide");rsz()};
+    const resetLayout=()=>{["p-temp","p-pir","p-audio","p-fb"].forEach(id=>{const e=$(id);if(!e)return;e.style.display="flex";e.classList.toggle("wide",id==="p-temp"||id==="p-fb");$("grid").appendChild(e)});document.querySelectorAll("#dl input").forEach(x=>x.checked=true);rsz()};
+    let drag=null;const grid=$("grid");
+    grid.querySelectorAll(".panel").forEach(el=>{const h=el.querySelector(".dh");el.draggable=false;
+      h.onmousedown=h.ontouchstart=()=>el.draggable=true;el.onmouseup=()=>el.draggable=false;
+      el.ondragstart=e=>{if(!el.draggable)return e.preventDefault();drag=el;el.classList.add("dragging");e.dataTransfer.effectAllowed="move"};
+      el.ondragend=()=>{el.classList.remove("dragging");el.draggable=false;drag=null;grid.querySelectorAll(".panel").forEach(p=>p.classList.remove("drag-over"));rsz()};
+      el.ondragover=e=>{e.preventDefault();if(!drag||drag===el)return;el.classList.add("drag-over");const r=el.getBoundingClientRect(),a=(e.clientY>r.top+r.height/2)||(Math.abs(e.clientY-r.top-r.height/2)<28&&e.clientX>r.left+r.width/2);grid.insertBefore(drag,a?el.nextSibling:el)};
+      el.ondragleave=()=>el.classList.remove("drag-over");
+    });
+  </script>
+</body>
+</html>
